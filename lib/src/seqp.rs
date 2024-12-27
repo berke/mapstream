@@ -204,6 +204,14 @@ impl Listener {
 	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
 	Ok(Connection::new(fd))
     }
+
+    pub fn respond_to<T:Serialize>(&mut self,dst:u32,msg:T)->Result<()> {
+	todo!()
+    }
+    
+    pub fn broadcast<T:Serialize>(&mut self,msg:T)->Result<()> {
+	todo!()
+    }
 }
 
 impl<S> RecvBytes for S

@@ -44,7 +44,11 @@ use mapstream_lib::{
 	BroadcastOptions,
 	BroadcastOutcome,
 	BufferHandle,
-	Channel
+    },
+    channel::Channel,
+    subscription::{
+	Subscription,
+	ReceptionOutcome
     },
     sigint_detector::SigintDetector
 };
@@ -114,6 +118,34 @@ fn setup_logger() {
 	//     writeln!(buf,"{}{}",label,rec.args())
 	// })
 	.init();
+}
+
+fn main_subscriber()->Result<()> {
+    setup_logger();
+
+    let mut sub : Subscription<MyChannel> = Subscription::open("/tmp/my-broadcast")?;
+
+    loop {
+	match sub.receive()? {
+	    ReceptionOutcome::Nothing => (),
+	    ReceptionOutcome::Closed => {
+		info!("Channel closed");
+		break;
+	    },
+	    ReceptionOutcome::NewFrame(frame) => {
+		// Process frame
+		sub.put(frame);
+	    },
+	    ReceptionOutcome::Response(env) => {
+	    },
+	}
+	if let Some(t) = sub.eta_to_next() {
+	    let now = std::time::Instant::now();
+	    let d = t.duration_since(now);
+	    std::thread::sleep(d);
+	}
+    }
+    Ok(())
 }
 
 fn main()->Result<()> {

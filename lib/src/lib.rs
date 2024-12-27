@@ -1,20 +1,27 @@
 pub mod broadcast;
+pub mod channel;
+pub mod envelope;
 pub mod map_buf;
 pub mod seqp;
 pub mod sigint_detector;
+pub mod subscription;
 pub mod unix_ok;
 pub mod utils;
 
 pub(crate) use anyhow::Result;
 pub(crate) use std::{
-    path::Path,
+    path::{
+	Path,
+	PathBuf
+    },
     marker::PhantomData,
     os::fd::{
 	AsFd,
 	AsRawFd,
 	RawFd,
 	OwnedFd
-    }
+    },
+    time::Instant
 };
 pub(crate) use serde::{
     Deserialize,
@@ -25,5 +32,10 @@ pub(crate) use seqp::{
     Connection,
     RecvSerialized,
     SendSerialized
+};
+pub(crate) use channel::Channel;
+pub(crate) use envelope::{
+    Envelope,
+    Stamp
 };
 pub(crate) use map_buf::MapBuf;

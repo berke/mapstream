@@ -1,13 +1,5 @@
 use super::*;
 
-pub trait Channel {
-    /// Metadata
-    type Meta : Serialize + for<'de> Deserialize<'de>;
-
-    type Command : Serialize + for<'de> Deserialize<'de>;
-    type Response : Serialize + for<'de> Deserialize<'de>;
-}
-
 pub struct BroadcastOptions {
     /// Number of buffers
     num_buffer:usize,
@@ -21,23 +13,13 @@ impl Default for BroadcastOptions {
     }
 }
 
-pub struct Envelope<P> {
-    sender:u32, // XXX
-    payload:P
-}
-
-impl<P> Envelope<P> {
-    pub fn payload(&self)->&P {
-	&self.payload
-    }
-}
-
 pub struct Broadcast<C:Channel> {
     listener:Listener,
     channel:PhantomData<C>,
     buffers:Vec<Option<MapBuf>>,
     base:String,
-    index:usize
+    index:usize,
+    serial:u64,
 }
 
 pub enum BroadcastOutcome<C> {
@@ -49,6 +31,16 @@ pub enum BroadcastOutcome<C> {
 pub struct BufferHandle {
     index:usize,
     buf:MapBuf
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+pub enum ChannelEvent<M> {
+    NewFrame {
+	serial:u64,
+	meta:M,
+	path:PathBuf,
+	size:usize
+    }
 }
 
 impl BufferHandle {
@@ -73,7 +65,8 @@ where C:Channel
 	    base,
 	    buffers,
 	    index:0,
-	    channel:PhantomData
+	    channel:PhantomData,
+	    serial:0
 	})
     }
 
@@ -86,6 +79,13 @@ where C:Channel
     }
 
     pub fn respond(&mut self,cmd:Envelope<C::Command>,resp:C::Response)->Result<()> {
+	self.listener.respond_to(
+	    cmd.sender,
+	    Envelope {
+		stamp:cmd.stamp,
+		sender:0,
+		payload:resp
+	    });
 	Ok(())
     }
 
@@ -103,8 +103,21 @@ where C:Channel
     }
 
     pub fn publish_buffer(&mut self,buffer:BufferHandle,meta:C::Meta) {
+	let serial = self.serial;
+	self.serial += 1;
 	let BufferHandle { index,buf } = buffer;
+
+	let size = buf.size();
+	let path = buf.path().clone();
+
 	self.buffers[buffer.index] = Some(buf);
-	// Handle meta...
+
+	let cev = ChannelEvent::NewFrame {
+	    serial,
+	    meta,
+	    path,
+	    size
+	};
+	self.listener.broadcast(cev);
     }
 }

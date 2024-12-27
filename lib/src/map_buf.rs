@@ -46,6 +46,10 @@ impl MapBuf {
     pub fn size(&self)->usize {
 	self.size
     }
+
+    pub fn path(&self)->&PathBuf {
+	&self.path
+    }
     
     pub fn create<P:AsRef<Path>>(path:P,size:usize)->Result<Self> {
 	let fd = fc::open(path.as_ref(),
