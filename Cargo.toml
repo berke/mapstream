@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["lib"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Berke DURAK <bd@exhrd.fr>"]
+description = "Memory-mapped data streams"
+readme = "README.md"
+license-file = "LICENSE.txt"
+
+[workspace.dependencies]
+anyhow = { version = "1" }
