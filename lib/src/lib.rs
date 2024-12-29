@@ -1,4 +1,5 @@
 pub mod broadcast;
+pub mod buffers;
 pub mod channel;
 pub mod client;
 pub mod envelope;
@@ -30,6 +31,7 @@ pub(crate) use serde::{
     Deserialize,
     Serialize
 };
+pub(crate) use buffers::Buffers;
 pub(crate) use broadcast::{
     ChannelEvent,
     ChannelEventRaw,
