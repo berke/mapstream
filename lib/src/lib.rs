@@ -1,7 +1,9 @@
 pub mod broadcast;
 pub mod channel;
+pub mod client;
 pub mod envelope;
 pub mod map_buf;
+pub mod protocol;
 pub mod seqp;
 pub mod server;
 pub mod sigint_detector;
@@ -44,8 +46,8 @@ pub(crate) use envelope::{
     Stamp
 };
 pub(crate) use map_buf::MapBuf;
+pub(crate) use protocol::Protocol;
 pub(crate) use server::{
     ConnectionId,
-    Protocol,
     Server
 };

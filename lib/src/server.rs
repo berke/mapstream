@@ -24,11 +24,6 @@ use nse::{
     EpollOp,
 };
 
-pub trait Protocol {
-    type Command : Serialize + for<'de> Deserialize<'de>;
-    type Response : Serialize + for<'de> Deserialize<'de>;
-}
-
 #[derive(Clone,Copy,Debug,Hash,Eq,PartialEq)]
 pub struct ConnectionId(u64);
 
@@ -89,15 +84,6 @@ impl From<Token> for u64 {
     }
 }
 
-fn again(res:Result<usize,Errno>)->Result<Option<usize>,Errno> {
-    match res {
-	Ok(n) => Ok(Some(n)),
-	Err(nix::Error::EAGAIN) |
-	Err(nix::Error::EINTR) => Ok(None),
-	Err(e) => Err(e)
-    }
-}
-
 impl Connection {
     pub fn new(id:ConnectionId,fd:OwnedFd)->Self {
 	Self {
@@ -125,7 +111,7 @@ impl Connection {
 	if events.contains(EpollFlags::EPOLLIN) {
 	    loop {
 		let m = nix::unistd::read(self.fd.as_raw_fd(),&mut self.buf[..]);
-		match again(m)? {
+		match utils::again(m)? {
 		    None => break,
 		    Some(0) => break,
 		    Some(m) => {

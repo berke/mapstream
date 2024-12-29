@@ -44,16 +44,16 @@ use std::{
 
 use mapstream_lib::{
     sigint_detector::SigintDetector,
-    server::{
-	Protocol,
-	Server,
-    }
+    protocol::Protocol,
+    client::Client,
+    server::Server,
 };
 
 const TIMEOUT_MS : u64 = 100;
 
 #[derive(Debug,Deserialize,Serialize)]
 pub enum MyCommand {
+    Hello,
     GetGain,
     SetGain(f32),
 }
@@ -220,38 +220,52 @@ fn main_client(mut args:Arguments)->Result<()> {
     setup_logger();
 
     let socket_path : OsString = args.value_from_str("--socket")?;
-    let no_receive = args.contains("--no-receive");
 
-    let fd = nss::socket(
-	nss::AddressFamily::Unix,
-	nss::SockType::SeqPacket,
-	nss::SockFlag::empty(),
-	None)?;
-    let sun = nss::UnixAddr::new(socket_path.as_os_str())?;
-    nss::connect(fd.as_raw_fd(),&sun)?;
+    let mut cl : Client<MyProtocol> = Client::new(&socket_path)?;
 
-    let msg = b"HI THERE WHAT'S UP";
+    cl.send(&MyCommand::Hello)?;
 
-    for i in 0..50 {
-	println!("Sending {}",i);
-	nss::send(fd.as_raw_fd(),&msg[..],nss::MsgFlags::empty())?;
-	// std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
-    }
-
-    if no_receive {
-	loop {
-	    std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
-	}
-    }
-    
-    let mut buf = vec![0;4096];
     loop {
-	let m = nss::recv(fd.as_raw_fd(),&mut buf[..],nss::MsgFlags::empty())?;
-	if m == 0 {
-	    break;
+	match cl.receive()? {
+	    None => (),
+	    Some(msg) => {
+		info!("Got message: {:#?}",msg);
+	    }
 	}
-	println!("Recv: {:?}",&buf[0..m]);
+	std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
     }
+    // let no_receive = args.contains("--no-receive");
+
+    // let fd = nss::socket(
+    // 	nss::AddressFamily::Unix,
+    // 	nss::SockType::SeqPacket,
+    // 	nss::SockFlag::empty(),
+    // 	None)?;
+    // let sun = nss::UnixAddr::new(socket_path.as_os_str())?;
+    // nss::connect(fd.as_raw_fd(),&sun)?;
+
+    // let msg = b"HI THERE WHAT'S UP";
+
+    // for i in 0..50 {
+    // 	println!("Sending {}",i);
+    // 	nss::send(fd.as_raw_fd(),&msg[..],nss::MsgFlags::empty())?;
+    // 	// std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
+    // }
+
+    // if no_receive {
+    // 	loop {
+    // 	    std::thread::sleep(std::time::Duration::from_secs_f64(1.0));
+    // 	}
+    // }
+    
+    // let mut buf = vec![0;4096];
+    // loop {
+    // 	let m = nss::recv(fd.as_raw_fd(),&mut buf[..],nss::MsgFlags::empty())?;
+    // 	if m == 0 {
+    // 	    break;
+    // 	}
+    // 	println!("Recv: {:?}",&buf[0..m]);
+    // }
 	
     Ok(())
 }
