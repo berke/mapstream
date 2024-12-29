@@ -28,7 +28,8 @@ pub struct ConnectionId(u64);
 pub struct Connection {
     id:ConnectionId,
     fd:OwnedFd,
-    buf:Vec<u8>
+    buf:Vec<u8>,
+    control:bool
 }
 
 #[derive(Debug)]
@@ -83,11 +84,12 @@ impl From<Token> for u64 {
 }
 
 impl Connection {
-    pub fn new(id:ConnectionId,fd:OwnedFd)->Self {
+    pub fn new(id:ConnectionId,fd:OwnedFd,control:bool)->Self {
 	Self {
 	    id,
 	    fd,
-	    buf:vec![0;BUFFER_SIZE]
+	    buf:vec![0;BUFFER_SIZE],
+	    control
 	}
     }
 
@@ -167,24 +169,35 @@ where P:Protocol
 	&self.ep.0
     }
 
-    pub fn accept(&mut self,out:&mut Vec<ServerEvent<P>>)->Result<()> {
+    pub fn add_control(&mut self)->Result<OwnedFd> {
+	let (s1,s2) = nss::socketpair(
+	    nss::AddressFamily::Unix,
+	    nss::SockType::SeqPacket,
+	    None,
+	    nss::SockFlag::SOCK_NONBLOCK)?;
+	self.add_connection(s1,true)?;
+	Ok(s2)
+    }
+
+    fn add_connection(&mut self,fd:OwnedFd,control:bool)->Result<ConnectionId> {
 	let id = ConnectionId(self.id);
 	self.id += 1;
-	let fd = nss::accept4(self.fd.as_raw_fd(),
-			      nss::SockFlag::SOCK_NONBLOCK)?;
-	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-
 	let ev = EpollEvent::new(EpollFlags::EPOLLIN
 				 | EpollFlags::EPOLLERR
 				 | EpollFlags::EPOLLHUP,
 				 Token::Connection(id).into());
 	self.ep.add(&fd,ev)?;
-
-	let conn = Connection::new(id,fd);
+	let conn = Connection::new(id,fd,control);
 	self.connections.insert(id,conn);
+	Ok(id)
+    }
 
+    pub fn accept(&mut self,out:&mut Vec<ServerEvent<P>>)->Result<()> {
+	let fd = nss::accept4(self.fd.as_raw_fd(),
+			      nss::SockFlag::SOCK_NONBLOCK)?;
+	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+	let id = self.add_connection(fd,false)?;
 	out.push(ServerEvent::NewConnection(id));
-
 	Ok(())
     }
 
@@ -199,7 +212,9 @@ where P:Protocol
 
     pub fn broadcast(&mut self,msg:&P::Response)->Result<()> {
 	for (_,conn) in self.connections.iter_mut() {
-	    let _ = conn.send::<P>(msg); // XXX
+	    if !conn.control {
+		let _ = conn.send::<P>(msg); // XXX
+	    }
 	}
 	Ok(())
     }

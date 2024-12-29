@@ -30,9 +30,15 @@ pub enum ChannelEventRaw<M,R,D> {
 
 pub type ChannelEvent<M,R> = ChannelEventRaw<M,R,(PathBuf,usize)>;
 
+#[derive(Clone,Debug,Deserialize,Serialize)]
+pub enum ConnectionKind {
+    Master,
+    Slave
+}
+
 impl<C> Protocol for C
 where C:Channel {
-    type Command = Envelope<C::Command,()>;
+    type Command = Envelope<C::Command,ConnectionKind>;
     type Response = ChannelEvent<C::Meta,C::Response>;
 }
 

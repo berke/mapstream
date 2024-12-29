@@ -24,6 +24,14 @@ pub enum ReceptionOutcome<T> {
 impl<P> Client<P>
 where P:Protocol
 {
+    pub fn from_fd(fd:OwnedFd)->Result<Self> {
+	Ok(Self {
+	    fd,
+	    buf:Vec::new(),
+	    phantom:PhantomData
+	})
+    }
+
     pub fn new<Q:AsRef<Path>>(path:Q)->Result<Self> {
 	let fd = nss::socket(
 	    nss::AddressFamily::Unix,
@@ -32,11 +40,7 @@ where P:Protocol
 	    None)?;
 	let sun = nss::UnixAddr::new(path.as_ref())?;
 	nss::connect(fd.as_raw_fd(),&sun)?;
-	Ok(Self {
-	    fd,
-	    buf:Vec::new(),
-	    phantom:PhantomData
-	})
+	Self::from_fd(fd)
     }
 
     pub fn poll_fd(&self)->&OwnedFd {

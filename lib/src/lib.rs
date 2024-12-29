@@ -5,6 +5,7 @@ pub mod client;
 pub mod envelope;
 pub mod map_buf;
 pub mod protocol;
+pub mod read_buffers;
 pub mod server;
 pub mod sigint_detector;
 pub mod subscription;
@@ -35,6 +36,7 @@ pub(crate) use buffers::Buffers;
 pub(crate) use broadcast::{
     ChannelEvent,
     ChannelEventRaw,
+    ConnectionKind,
     Frame
 };
 pub(crate) use channel::Channel;

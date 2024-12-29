@@ -63,6 +63,27 @@ impl MapBuf {
 	Ok(Self { fd,size,ptr,path })
     }
 
+    pub fn open<P:AsRef<Path>>(path:P)->Result<Self> {
+	let fd = fc::open(path.as_ref(),
+			  OFlag::O_RDONLY,
+			  Mode::S_IRUSR)?;
+	let fs = nix::sys::stat::fstat(fd)?;
+	let size : usize = fs.st_size.try_into()?;
+	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+	let ptr = unsafe {
+	    mm::mmap(
+		None,
+		NonZero::new(size).ok_or_else(|| anyhow!("Size must not be zero"))?,
+		mm::ProtFlags::PROT_READ,
+		mm::MapFlags::MAP_SHARED,
+		&fd,
+		0)?
+	};
+	let ptr = ptr.as_ptr();
+	let path : PathBuf = path.as_ref().into();
+	Ok(Self { fd,size,ptr,path })
+    }
+
     pub fn slice<T:Sized>(&self)->&[T] {
 	let nelem = self.size / std::mem::size_of::<T>();
 	let ptr = unsafe { transmute::<*mut c_void,*mut T>(self.ptr) };

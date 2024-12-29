@@ -94,7 +94,7 @@ where C:Channel
 	self.stamp += 1;
 	let env = Envelope {
 	    stamp,
-	    sender:(),
+	    sender:ConnectionKind::Slave,
 	    payload:cmd
 	};
 	self.client.send(&env)?;
