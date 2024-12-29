@@ -45,14 +45,12 @@ use mapstream_lib::{
     broadcast::{
 	Broadcast,
 	BroadcastOptions,
-	BroadcastOutcome,
 	BufferHandle,
+	ChannelEventRaw
     },
     channel::Channel,
-    subscription::{
-	Subscription,
-	ReceptionOutcome
-    },
+    client::ReceptionOutcome,
+    subscription::Subscription,
     sigint_detector::SigintDetector
 };
 
@@ -83,7 +81,7 @@ impl Channel for MyChannel {
 }
 
 const TIMEOUT_MS : u64 = 100;
-const FRAME_DELTA_T_MS : u64 = 30;
+const FRAME_DELTA_T_MS : u64 = 300;
 
 #[repr(u64)]
 enum Token {
@@ -128,6 +126,9 @@ fn main_client(mut args:Arguments)->Result<()> {
 
     let mut sub : Subscription<MyChannel> = Subscription::open("/tmp/my-broadcast")?;
 
+    let stamp1 = sub.command(MyCommand::SetGain(12.34))?;
+    let stamp2 = sub.command(MyCommand::GetGain)?;
+
     loop {
 	match sub.receive()? {
 	    ReceptionOutcome::Nothing => (),
@@ -135,11 +136,23 @@ fn main_client(mut args:Arguments)->Result<()> {
 		info!("Channel closed");
 		break;
 	    },
-	    ReceptionOutcome::NewFrame(frame) => {
-		// Process frame
-		sub.put(frame);
-	    },
-	    ReceptionOutcome::Response(env) => {
+	    ReceptionOutcome::Something(ce) => {
+		match ce {
+		    ChannelEventRaw::NewFrame(frame) => {
+			// Frame { serial,meta,use_before,data }) => {
+			let pixels : &[u8] = frame.data.slice();
+			let mut spix = 0;
+			for &p in pixels {
+			    spix += p as u64;
+			}
+			info!("Frame serial: {}, sum: {}",frame.serial,spix);
+			// Process frame
+			sub.put(frame);
+		    },
+		    ChannelEventRaw::Response(env) => {
+			info!("Response: {:#?}",env);
+		    },
+		}
 	    },
 	}
 	if let Some(t) = sub.eta_to_next() {
@@ -185,6 +198,7 @@ fn main_server(mut args:Arguments)->Result<()> {
 
     let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
     let mut events = [EpollEvent::empty();32];
+    let mut commands = Vec::new();
     'outer: while !sd.interrupted() {
 	let n =
 	    match epfd.wait(&mut events,timeout) {
@@ -199,32 +213,29 @@ fn main_server(mut args:Arguments)->Result<()> {
 		let token : Token = event.data().try_into()?;
 		match token {
 		    Token::Broadcast => {
-			match bcast.service()? {
-			    BroadcastOutcome::Continue => (),
-			    BroadcastOutcome::Quit => {
-				warn!("Quit requested");
-				break 'outer;
-			    },
-			    BroadcastOutcome::Command(env) => {
-				let cmd = env.payload();
-				info!("Received command: {:?}",cmd);
-				let resp =
-				    match cmd {
-					MyCommand::GetGain => {
-					    Some(MyResponse::Gain(gain))
-					},
-					&MyCommand::SetGain(g) => {
-					    gain = g;
-					    None
-					}
-				    };
-				if let Some(resp) = resp {
-				    bcast.respond(env,resp)?;
-				}
+			info!("Broadcast");
+			bcast.service(&mut commands)?;
+			for env in commands.drain(..) {
+			    let cmd = env.payload();
+			    info!("Received command: {:?}",cmd);
+			    let resp =
+				match cmd {
+				    MyCommand::GetGain => {
+					Some(MyResponse::Gain(gain))
+				    },
+				    &MyCommand::SetGain(g) => {
+					info!("Setting gain to {}",g);
+					gain = g;
+					None
+				    }
+				};
+			    if let Some(resp) = resp {
+				bcast.respond(env,resp)?;
 			    }
 			}
 		    },
 		    Token::Timer => {
+			info!("Timer");
 			tfd.wait()?;
 			let m = width*height;
 			let mut buf = bcast.buffer(m)?;

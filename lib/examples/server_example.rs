@@ -45,7 +45,10 @@ use std::{
 use mapstream_lib::{
     sigint_detector::SigintDetector,
     protocol::Protocol,
-    client::Client,
+    client::{
+	Client,
+	ReceptionOutcome
+    },
     server::Server,
 };
 
@@ -227,8 +230,9 @@ fn main_client(mut args:Arguments)->Result<()> {
 
     loop {
 	match cl.receive()? {
-	    None => (),
-	    Some(msg) => {
+	    ReceptionOutcome::Nothing => (),
+	    ReceptionOutcome::Closed => break,
+	    ReceptionOutcome::Something(msg) => {
 		info!("Got message: {:#?}",msg);
 	    }
 	}

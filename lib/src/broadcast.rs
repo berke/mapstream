@@ -1,4 +1,5 @@
 use super::*;
+use log::error;
 
 pub struct BroadcastOptions {
     /// Number of buffers
@@ -14,15 +15,20 @@ impl Default for BroadcastOptions {
 }
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
-pub enum ChannelEvent<M,R> {
-    NewFrame {
-	serial:u64,
-	meta:M,
-	path:PathBuf,
-	size:usize
-    },
+pub struct Frame<M,D> {
+    pub serial:u64,
+    pub meta:M,
+    pub data:D,
+    pub use_before:f64
+}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+pub enum ChannelEventRaw<M,R,D> {
+    NewFrame(Frame<M,D>),
     Response(Envelope<R,()>)
 }
+
+pub type ChannelEvent<M,R> = ChannelEventRaw<M,R,(PathBuf,usize)>;
 
 impl<C> Protocol for C
 where C:Channel {
@@ -40,11 +46,11 @@ pub struct Broadcast<C:Channel> {
     buf:Vec<u8>
 }
 
-pub enum BroadcastOutcome<C> {
-    Command(Envelope<C,ConnectionId>),
-    Continue,
-    Quit,
-}
+// pub enum BroadcastOutcome<C> {
+//     Command(Envelope<C,ConnectionId>),
+//     Continue,
+//     Quit,
+// }
 
 pub struct BufferHandle {
     index:usize,
@@ -85,8 +91,28 @@ where C:Channel
 	self.server.poll_fd()
     }
 
-    pub fn service(&mut self)->Result<BroadcastOutcome<C::Command>> {
-	Ok(BroadcastOutcome::Continue)
+    pub fn service(&mut self,out:&mut Vec<Envelope<C::Command,ConnectionId>>)
+		   ->Result<()>
+    {
+	let mut events = Vec::new();
+	self.server.handle(&mut events)?;
+	for se in events.drain(..) {
+	    match se {
+		ServerEvent::NewConnection(_) => (),
+		ServerEvent::Shutdown(_) => (),
+		ServerEvent::Error { from,error } => {
+		    error!("Error: {} from {:?}",error,from);
+		},
+		ServerEvent::Incoming { from,payload } => {
+		    out.push(Envelope {
+			stamp:payload.stamp,
+			sender:from,
+			payload:payload.payload
+		    });
+		}
+	    }
+	}
+	Ok(())
     }
 
     pub fn respond(&mut self,
@@ -129,12 +155,12 @@ where C:Channel
 
 	self.buffers[buffer.index] = Some(buf);
 
-	let cev : ChannelEvent<C::Meta,C::Response> = ChannelEvent::NewFrame {
+	let cev : ChannelEvent<C::Meta,C::Response> = ChannelEvent::NewFrame(Frame {
 	    serial,
 	    meta,
-	    path,
-	    size
-	};
+	    use_before:123.456, // XXX
+	    data:(path,size)
+	});
 	self.server.broadcast(&cev); // XXXXXXX
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 
-#[derive(Clone,Debug,Deserialize,Serialize)]
-pub struct Stamp(u64);
+#[derive(Copy,Clone,Debug,Deserialize,Serialize)]
+pub struct Stamp(pub u64);
 
 #[derive(Clone,Debug,Deserialize,Serialize)]
 pub struct Envelope<P,I> {
