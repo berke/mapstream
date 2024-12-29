@@ -3,12 +3,16 @@ pub mod channel;
 pub mod envelope;
 pub mod map_buf;
 pub mod seqp;
+pub mod server;
 pub mod sigint_detector;
 pub mod subscription;
 pub mod unix_ok;
 pub mod utils;
 
-pub(crate) use anyhow::Result;
+pub(crate) use anyhow::{
+    Error,
+    Result
+};
 pub(crate) use std::{
     path::{
 	Path,
