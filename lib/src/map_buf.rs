@@ -3,7 +3,6 @@ use anyhow::{
     Result
 };
 use std::{
-    fs::File,
     mem::transmute,
     num::NonZero,
     path::{
@@ -12,21 +11,12 @@ use std::{
     },
     os::fd::{
 	OwnedFd,
-	AsRawFd,
-	RawFd,
 	FromRawFd
     },
-    ptr::{
-	self,
-	NonNull,
-    }
+    ptr::NonNull,
 };
-use libc::{
-    c_int,
-    c_void
-};
+use libc::c_void;
 use nix::{
-    NixPath,
     sys::mman as mm,
     fcntl::{
 	self as fc,
@@ -37,6 +27,7 @@ use nix::{
 
 pub struct MapBuf {
     path:PathBuf,
+    #[allow(dead_code)]
     fd:OwnedFd,
     size:usize,
     ptr:*mut c_void // T
@@ -89,7 +80,7 @@ impl Drop for MapBuf {
     fn drop(&mut self) {
 	unsafe {
 	    if let Some(nn) = NonNull::new(self.ptr) {
-		mm::munmap(nn,self.size);
+		let _ = mm::munmap(nn,self.size);
 	    }
 	};
 	let _ = std::fs::remove_file(&self.path);

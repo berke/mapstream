@@ -41,16 +41,12 @@ pub struct Broadcast<C:Channel> {
     channel:PhantomData<C>,
     buffers:Vec<Option<MapBuf>>,
     base:String,
+    buffer_serial:u64,
     index:usize,
     serial:u64,
-    buf:Vec<u8>
+    buf:Vec<u8>,
+    frame_period:f64
 }
-
-// pub enum BroadcastOutcome<C> {
-//     Command(Envelope<C,ConnectionId>),
-//     Continue,
-//     Quit,
-// }
 
 pub struct BufferHandle {
     index:usize,
@@ -69,22 +65,29 @@ impl<C> Broadcast<C>
 where C:Channel
 {
     pub fn new<P:AsRef<Path>>(path:P,options:BroadcastOptions)->Result<Self> {
-	let mut server = Server::new(&path)?;
+	let server = Server::new(&path)?;
 	let key = utils::random_u64()?;
 	let base = format!("/dev/shm/mapstream-{:016X}",key);
+	let buffer_serial = 0;
 	let mut buffers = Vec::with_capacity(options.num_buffer);
-	for ibuff in 0..options.num_buffer {
+	for _ in 0..options.num_buffer {
 	    buffers.push(None);
 	}
 	Ok(Self {
 	    server,
 	    base,
+	    buffer_serial,
 	    buffers,
 	    index:0,
 	    channel:PhantomData,
 	    serial:0,
-	    buf:vec![0;BUFFER_SIZE]
+	    buf:vec![0;BUFFER_SIZE],
+	    frame_period:1.0
 	})
+    }
+
+    pub fn set_frame_period(&mut self,frame_period:f64) {
+	self.frame_period = frame_period;
     }
 
     pub fn poll_fd(&self)->&OwnedFd {
@@ -132,7 +135,6 @@ where C:Channel
 	Ok(())
     }
 
-    /// 
     pub fn buffer(&mut self,m:usize)->Result<BufferHandle> {
 	let index = self.index;
 	if let Some(buf) = self.buffers[index].take() {
@@ -140,7 +142,11 @@ where C:Channel
 		return Ok(BufferHandle { index,buf })
 	    }
 	}
-	let buf = MapBuf::create(format!("{}-{:08}.raw",self.base,index),m)?;
+	let buf = MapBuf::create(format!("{}-{:08}-{:08}.raw",
+					 self.base,
+					 self.buffer_serial,
+					 index),m)?;
+	self.buffer_serial += 1;
 	self.index = (self.index + 1) % self.buffers.len();
 	Ok(BufferHandle { index,buf })
     }
@@ -153,14 +159,16 @@ where C:Channel
 	let size = buf.size();
 	let path = buf.path().clone();
 
-	self.buffers[buffer.index] = Some(buf);
+	self.buffers[index] = Some(buf);
+
+	let use_before = utils::timestamp() + self.frame_period;
 
 	let cev : ChannelEvent<C::Meta,C::Response> = ChannelEvent::NewFrame(Frame {
 	    serial,
 	    meta,
-	    use_before:123.456, // XXX
+	    use_before,
 	    data:(path,size)
 	});
-	self.server.broadcast(&cev); // XXXXXXX
+	let _ = self.server.broadcast(&cev);
     }
 }

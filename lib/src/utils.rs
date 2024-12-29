@@ -20,3 +20,10 @@ pub fn again(res:Result<usize,Errno>)->Result<Option<usize>,Errno> {
 	Err(e) => Err(e)
     }
 }
+
+pub fn timestamp()->f64 {
+    std::time::SystemTime::now()
+	.duration_since(std::time::UNIX_EPOCH)
+	.map(|d| d.as_secs_f64())
+	.unwrap_or(0.0)
+}

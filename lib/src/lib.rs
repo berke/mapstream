@@ -7,7 +7,6 @@ pub mod protocol;
 pub mod server;
 pub mod sigint_detector;
 pub mod subscription;
-pub mod unix_ok;
 pub mod utils;
 
 pub(crate) use anyhow::{
@@ -22,9 +21,7 @@ pub(crate) use std::{
     },
     marker::PhantomData,
     os::fd::{
-	AsFd,
 	AsRawFd,
-	RawFd,
 	OwnedFd
     },
     time::Instant

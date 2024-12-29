@@ -118,7 +118,7 @@ const FRAME_DELTA_T_MS : u64 = 500;
 fn main_server()->Result<()> {
     setup_logger();
     
-    let mut epfd = nse::Epoll::new(EpollCreateFlags::empty())?;
+    let epfd = nse::Epoll::new(EpollCreateFlags::empty())?;
 
     // Add timer
     let tfd = nst::TimerFd::new(ClockId::CLOCK_MONOTONIC,TimerFlags::empty())?;
@@ -126,13 +126,13 @@ fn main_server()->Result<()> {
 	Expiration::Interval(
 	    Duration::from_millis(FRAME_DELTA_T_MS).into()),
 	TimerSetTimeFlags::empty())?;
-    let mut ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Timer as u64);
+    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Timer as u64);
     epfd.add(&tfd,ev)?;
 
     // Add server
     let mut server : Server<MyProtocol> = Server::new("/tmp/mapstream.0")?;
     let fd = server.poll_fd();
-    let mut ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Server as u64);
+    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Server as u64);
     epfd.add(&fd,ev)?;
 
     // Run
@@ -142,7 +142,7 @@ fn main_server()->Result<()> {
     let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
     let mut events = [EpollEvent::empty();32];
     let mut server_events = Vec::new();
-    'outer: while !sd.interrupted() {
+    while !sd.interrupted() {
 	let n =
 	    match epfd.wait(&mut events,timeout) {
 		Ok(n) => Ok(n),

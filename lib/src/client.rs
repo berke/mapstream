@@ -3,13 +3,8 @@ use super::*;
 use std::marker::PhantomData;
 
 use nix::{
-    errno::Errno,
     fcntl as nfc,
-    poll::PollTimeout,
-    sys::{
-	socket as nss,
-	epoll as nse,
-    }
+    sys::socket as nss
 };
 
 const BUFFER_SIZE : usize = 4096;

@@ -7,7 +7,6 @@ use std::{
     time::Duration
 };
 use nix::{
-    errno::Errno,
     poll::PollTimeout,
     sys::{
 	socket as nss,
@@ -21,7 +20,6 @@ use nse::{
     EpollCreateFlags,
     EpollEvent,
     EpollFlags,
-    EpollOp,
 };
 
 #[derive(Clone,Copy,Debug,Hash,Eq,PartialEq)]
@@ -158,7 +156,7 @@ where P:Protocol
 	let backlog = nss::Backlog::new(16)?;
 	nss::listen(&fd,backlog)?;
 
-	let mut ep = nse::Epoll::new(EpollCreateFlags::empty())?;
+	let ep = nse::Epoll::new(EpollCreateFlags::empty())?;
 	let ev = EpollEvent::new(EpollFlags::EPOLLIN,0);
 	ep.add(&fd,ev)?;
 
@@ -201,7 +199,7 @@ where P:Protocol
 
     pub fn broadcast(&mut self,msg:&P::Response)->Result<()> {
 	for (_,conn) in self.connections.iter_mut() {
-	    conn.send::<P>(msg)?;
+	    let _ = conn.send::<P>(msg); // XXX
 	}
 	Ok(())
     }

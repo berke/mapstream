@@ -34,6 +34,7 @@ use nst::{
 };
 use std::{
     time::Duration,
+    ffi::OsString,
     os::fd::{
 	AsFd,
 	AsRawFd,
@@ -124,10 +125,11 @@ fn setup_logger() {
 fn main_client(mut args:Arguments)->Result<()> {
     setup_logger();
 
-    let mut sub : Subscription<MyChannel> = Subscription::open("/tmp/my-broadcast")?;
+    let path : OsString = args.value_from_str("--socket")?;
+    let mut sub : Subscription<MyChannel> = Subscription::open(&path)?;
 
-    let stamp1 = sub.command(MyCommand::SetGain(12.34))?;
-    let stamp2 = sub.command(MyCommand::GetGain)?;
+    let _stamp1 = sub.command(MyCommand::SetGain(12.34))?;
+    let _stamp2 = sub.command(MyCommand::GetGain)?;
 
     loop {
 	match sub.receive()? {
@@ -147,7 +149,7 @@ fn main_client(mut args:Arguments)->Result<()> {
 			}
 			info!("Frame serial: {}, sum: {}",frame.serial,spix);
 			// Process frame
-			sub.put(frame);
+			sub.put(frame)?;
 		    },
 		    ChannelEventRaw::Response(env) => {
 			info!("Response: {:#?}",env);
@@ -168,11 +170,11 @@ fn main_server(mut args:Arguments)->Result<()> {
     setup_logger();
     
     let opts = BroadcastOptions::default();
-    let mut bcast : Broadcast<MyChannel> =
-	Broadcast::new("/tmp/my-broadcast",opts)?;
+    let path : OsString = args.value_from_str("--socket")?;
+    let mut bcast : Broadcast<MyChannel> = Broadcast::new(&path,opts)?;
 
     // let epfd = nse::epoll_create()?;
-    let mut epfd = nse::Epoll::new(EpollCreateFlags::empty())?;
+    let epfd = nse::Epoll::new(EpollCreateFlags::empty())?;
 
     // Add timer
     let tfd = nst::TimerFd::new(ClockId::CLOCK_MONOTONIC,TimerFlags::empty())?;
@@ -180,17 +182,17 @@ fn main_server(mut args:Arguments)->Result<()> {
 	Expiration::Interval(
 	    Duration::from_millis(FRAME_DELTA_T_MS).into()),
 	TimerSetTimeFlags::empty())?;
-    let mut ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Timer as u64);
+    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Timer as u64);
     epfd.add(&tfd,ev)?;
 
     // Add broadcast
     let fd = bcast.poll_fd();
-    let mut ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Broadcast as u64);
+    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Broadcast as u64);
     epfd.add(fd,ev)?;
 
     // Run
-    let mut width = 2048;
-    let mut height = 1024;
+    let width = 2048;
+    let height = 1024;
     let mut gain = 0.0;
     let mut serial = 0;
 
@@ -199,7 +201,7 @@ fn main_server(mut args:Arguments)->Result<()> {
     let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
     let mut events = [EpollEvent::empty();32];
     let mut commands = Vec::new();
-    'outer: while !sd.interrupted() {
+    while !sd.interrupted() {
 	let n =
 	    match epfd.wait(&mut events,timeout) {
 		Ok(n) => Ok(n),

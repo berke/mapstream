@@ -8,12 +8,6 @@ pub struct Subscription<C:Channel> {
     buffers:HashMap<PathBuf,MapBuf>
 }
 
-// pub enum ReceptionOutcome<C:Channel> {
-//     Nothing,
-//     Closed,
-//     Event(ChannelEvent<C::Meta,C::Response>)
-// }
-
 // A frame must be used before the broadcaster wants
 // to re-use it, otherwise the contents will not reflect
 // the sequence.
@@ -103,7 +97,7 @@ where C:Channel
 
     /// You must call this when you're done with a frame.
     pub fn put(&mut self,frame:Frame<C::Meta,MapBuf>)->Result<FrameUsageOutcome> {
-	let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64();
+	let now = utils::timestamp();
 	let outcome = if now < frame.use_before {
 	    FrameUsageOutcome::Good
 	} else {
