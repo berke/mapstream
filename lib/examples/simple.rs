@@ -5,6 +5,7 @@ use anyhow::{
     Error,
     Result
 };
+use pico_args::Arguments;
 use serde::{
     Deserialize,
     Serialize
@@ -122,7 +123,7 @@ fn setup_logger() {
 	.init();
 }
 
-fn main_subscriber()->Result<()> {
+fn main_client(mut args:Arguments)->Result<()> {
     setup_logger();
 
     let mut sub : Subscription<MyChannel> = Subscription::open("/tmp/my-broadcast")?;
@@ -150,7 +151,7 @@ fn main_subscriber()->Result<()> {
     Ok(())
 }
 
-fn main()->Result<()> {
+fn main_server(mut args:Arguments)->Result<()> {
     setup_logger();
     
     let opts = BroadcastOptions::default();
@@ -250,4 +251,13 @@ fn main()->Result<()> {
     info!("Bye.");
     
     Ok(())
+}
+
+fn main()->Result<()> {
+    let mut args = Arguments::from_env();
+    match args.subcommand()?.as_ref().map(|u| u.as_str()) {
+	Some("server") => main_server(args),
+	Some("client") => main_client(args),
+	_ => bail!("Invalid subcommand")
+    }
 }

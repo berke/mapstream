@@ -44,10 +44,33 @@ use std::{
 
 use mapstream_lib::{
     sigint_detector::SigintDetector,
-    server::Server
+    server::{
+	Protocol,
+	Server,
+    }
 };
 
 const TIMEOUT_MS : u64 = 100;
+
+#[derive(Debug,Deserialize,Serialize)]
+pub enum MyCommand {
+    GetGain,
+    SetGain(f32),
+}
+
+#[derive(Debug,Deserialize,Serialize)]
+pub enum MyResponse {
+    GotNewFrame,
+    Gain(f32)
+}
+
+#[derive(Debug)]
+pub struct MyProtocol;
+
+impl Protocol for MyProtocol {
+    type Command = MyCommand;
+    type Response = MyResponse;
+}
 
 #[repr(u64)]
 enum Token {
@@ -104,7 +127,7 @@ fn main_server()->Result<()> {
     epfd.add(&tfd,ev)?;
 
     // Add server
-    let mut server = Server::new("/tmp/mapstream.0")?;
+    let mut server : Server<MyProtocol> = Server::new("/tmp/mapstream.0")?;
     let fd = server.poll_fd();
     let mut ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Server as u64);
     epfd.add(&fd,ev)?;
@@ -162,8 +185,8 @@ fn main_server()->Result<()> {
 		    },
 		    Token::Timer => {
 			tfd.wait()?;
-			let msg = b"hello, world!";
-			server.broadcast(msg)?;
+			let msg = MyResponse::GotNewFrame;
+			server.broadcast(&msg)?;
 			// let m = width*height;
 			// let mut buf = bcast.buffer(m)?;
 

@@ -16,7 +16,7 @@ pub enum ReceptionOutcome<C:Channel> {
     Nothing,
     Closed,
     NewFrame(Frame<C::Meta>),
-    Response(Envelope<C::Response>),
+    Response(Envelope<C::Response,ConnectionId>),
 }
 
 // A frame must be used before the broadcaster wants

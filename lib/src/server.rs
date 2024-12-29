@@ -3,11 +3,17 @@ use super::*;
 use std::{
     collections::HashMap,
     os::fd::FromRawFd,
+    marker::PhantomData,
     time::Duration
 };
-use nix::sys::socket as nss;
-use nix::sys::epoll as nse;
-use nix::poll::PollTimeout;
+use nix::{
+    errno::Errno,
+    poll::PollTimeout,
+    sys::{
+	socket as nss,
+	epoll as nse,
+    }
+};
 use log::warn;
 
 use nse::{
@@ -17,6 +23,11 @@ use nse::{
     EpollFlags,
     EpollOp,
 };
+
+pub trait Protocol {
+    type Command : Serialize + for<'de> Deserialize<'de>;
+    type Response : Serialize + for<'de> Deserialize<'de>;
+}
 
 #[derive(Clone,Copy,Debug,Hash,Eq,PartialEq)]
 pub struct ConnectionId(u64);
@@ -28,11 +39,15 @@ pub struct Connection {
 }
 
 #[derive(Debug)]
-pub enum ServerEvent {
+pub enum ServerEvent<P:Protocol> {
     NewConnection(ConnectionId),
     Incoming {
 	from:ConnectionId,
-	payload:Vec<u8>
+	payload:P::Command
+    },
+    Error {
+	from:ConnectionId,
+	error:String
     },
     Shutdown(ConnectionId)
 }
@@ -42,11 +57,12 @@ enum Token {
     Connection(ConnectionId)
 }
 
-pub struct Server {
+pub struct Server<P:Protocol> {
     ep:Epoll,
     fd:OwnedFd,
     id:u64,
-    connections:HashMap<ConnectionId,Connection>
+    connections:HashMap<ConnectionId,Connection>,
+    phantom:PhantomData<P>
 }
 
 const TIMEOUT_MS : u64 = 100;
@@ -73,8 +89,6 @@ impl From<Token> for u64 {
     }
 }
 
-use nix::errno::Errno;
-
 fn again(res:Result<usize,Errno>)->Result<Option<usize>,Errno> {
     match res {
 	Ok(n) => Ok(Some(n)),
@@ -93,8 +107,20 @@ impl Connection {
 	}
     }
 
-    pub fn handle(&mut self,events:EpollFlags,out:&mut Vec<ServerEvent>)
-		  ->Result<()>
+    fn handle_message<P:Protocol>(&self,
+				  buf:&[u8],
+				  out:&mut Vec<ServerEvent<P>>)
+				  ->Result<()>
+    {
+	let payload = rmp_serde::decode::from_read(buf)?;
+	out.push(ServerEvent::Incoming { from:self.id,
+					 payload });
+	Ok(())
+    }
+    
+    pub fn handle<P:Protocol>(&mut self,events:EpollFlags,
+			      out:&mut Vec<ServerEvent<P>>)
+			      ->Result<()>
     {
 	if events.contains(EpollFlags::EPOLLIN) {
 	    loop {
@@ -103,9 +129,14 @@ impl Connection {
 		    None => break,
 		    Some(0) => break,
 		    Some(m) => {
-			let payload : Vec<u8> = self.buf[0..m].into();
-			out.push(ServerEvent::Incoming { from:self.id,
-							 payload });
+			match self.handle_message(&self.buf[0..m],out) {
+			    Ok(()) => (),
+			    Err(e) => out.push(
+				ServerEvent::Error {
+				    from:self.id,
+				    error:e.to_string()
+				})
+			}
 		    }
 		}
 	    }
@@ -118,14 +149,18 @@ impl Connection {
 	Ok(())
     }
 
-    pub fn send(&mut self,msg:&[u8])->Result<()> {
-	nss::send(self.fd.as_raw_fd(),msg,nss::MsgFlags::empty())?;
+    pub fn send<P:Protocol>(&mut self,msg:&P::Response)->Result<()> {
+	self.buf.clear();
+	msg.serialize(&mut rmp_serde::Serializer::new(&mut self.buf))?;
+	nss::send(self.fd.as_raw_fd(),&self.buf[..],nss::MsgFlags::empty())?;
 	Ok(())
     }
 }
 
-impl Server {
-    pub fn new<P:AsRef<Path>>(path:P)->Result<Self> {
+impl<P> Server<P>
+where P:Protocol
+{
+    pub fn new<Q:AsRef<Path>>(path:Q)->Result<Self> {
 	let _ = std::fs::remove_file(&path);
 	let fd = nss::socket(
 	    nss::AddressFamily::Unix,
@@ -141,14 +176,14 @@ impl Server {
 	let ev = EpollEvent::new(EpollFlags::EPOLLIN,0);
 	ep.add(&fd,ev)?;
 
-	Ok(Self { ep,fd,id:0,connections:HashMap::new() })
+	Ok(Self { ep,fd,id:0,connections:HashMap::new(),phantom:PhantomData })
     }
 
     pub fn poll_fd(&self)->&OwnedFd {
 	&self.ep.0
     }
 
-    pub fn accept(&mut self,out:&mut Vec<ServerEvent>)->Result<()> {
+    pub fn accept(&mut self,out:&mut Vec<ServerEvent<P>>)->Result<()> {
 	let id = ConnectionId(self.id);
 	self.id += 1;
 	let fd = nss::accept4(self.fd.as_raw_fd(),
@@ -169,14 +204,23 @@ impl Server {
 	Ok(())
     }
 
-    pub fn broadcast(&mut self,msg:&[u8])->Result<()> {
-	for (_,conn) in self.connections.iter_mut() {
-	    conn.send(msg)?;
+    pub fn respond_to(&mut self,id:ConnectionId,msg:&P::Response)->Result<()> {
+	if let Some(conn) = self.connections.get_mut(&id) {
+	    conn.send::<P>(msg)?;
+	} else {
+	    bail!("Attempt to send on stale connection");
 	}
 	Ok(())
     }
 
-    pub fn handle(&mut self,out:&mut Vec<ServerEvent>)->Result<()> {
+    pub fn broadcast(&mut self,msg:&P::Response)->Result<()> {
+	for (_,conn) in self.connections.iter_mut() {
+	    conn.send::<P>(msg)?;
+	}
+	Ok(())
+    }
+
+    pub fn handle(&mut self,out:&mut Vec<ServerEvent<P>>)->Result<()> {
 	let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
 	let mut events = [EpollEvent::empty();32];
 	let n =
@@ -207,7 +251,7 @@ impl Server {
     }
 
     pub fn connection(&mut self,id:ConnectionId,events:EpollFlags,
-		      out:&mut Vec<ServerEvent>)->Result<()> {
+		      out:&mut Vec<ServerEvent<P>>)->Result<()> {
 	if let Some(conn) = self.connections.get_mut(&id) {
 	    conn.handle(events,out)?;
 	} else {

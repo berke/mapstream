@@ -1,16 +1,16 @@
 use super::*;
 
-#[derive(Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize)]
 pub struct Stamp(u64);
 
-#[derive(Deserialize,Serialize)]
-pub struct Envelope<P> {
+#[derive(Clone,Debug,Deserialize,Serialize)]
+pub struct Envelope<P,I> {
     pub stamp:Stamp,
-    pub sender:u32, // X
+    pub sender:I,
     pub payload:P
 }
 
-impl<P> Envelope<P> {
+impl<P,I> Envelope<P,I> {
     pub fn payload(&self)->&P {
 	&self.payload
     }

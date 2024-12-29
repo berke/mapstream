@@ -10,6 +10,7 @@ pub mod unix_ok;
 pub mod utils;
 
 pub(crate) use anyhow::{
+    bail,
     Error,
     Result
 };
@@ -43,3 +44,8 @@ pub(crate) use envelope::{
     Stamp
 };
 pub(crate) use map_buf::MapBuf;
+pub(crate) use server::{
+    ConnectionId,
+    Protocol,
+    Server
+};
