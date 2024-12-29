@@ -227,7 +227,7 @@ where P:Protocol
 
 	for se in out {
 	    if let ServerEvent::Shutdown(id) = se {
-		self.connections.remove(&id);
+		self.connections.remove(id);
 	    }
 	}
 

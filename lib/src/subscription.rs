@@ -21,6 +21,12 @@ pub enum FrameUsageOutcome {
     TimedOut
 }
 
+pub type Outcome<C> =
+    ReceptionOutcome<
+	    ChannelEventRaw<<C as Channel>::Meta,
+			    <C as Channel>::Response,
+			    MapBuf>>;
+
 impl<C> Subscription<C>
 where C:Channel
 {
@@ -37,22 +43,22 @@ where C:Channel
     /// frames and responses are received.  This is non-blocking.
     /// Use eta_to_next() to figure out how much you should wait
     /// before calling this function again.
-    pub fn receive(&mut self)->Result<ReceptionOutcome<
-	    ChannelEventRaw<C::Meta,
-			    C::Response,
-			    MapBuf
-			    >>> {
+    pub fn receive(&mut self)->Result<Outcome<C>> {
 	match self.client.receive()? {
 	    ReceptionOutcome::Nothing => Ok(ReceptionOutcome::Nothing),
 	    ReceptionOutcome::Closed => Ok(ReceptionOutcome::Closed),
 	    ReceptionOutcome::Something(ce) => {
 		Ok(ReceptionOutcome::Something(
 		    match ce {
-			ChannelEvent::NewFrame(Frame { serial,meta,use_before,data:(path,size) }) => {
+			ChannelEvent::NewFrame(frame) => {
+			    let Frame { serial,meta,use_before,
+					data:(path,size) } = frame;
 			    let data = self.get_map_buf(&path,size)?;
-			    ChannelEventRaw::NewFrame(Frame { serial,meta,use_before,data })
+			    ChannelEventRaw::NewFrame(
+				Frame { serial,meta,use_before,data })
 			},
-			ChannelEvent::Response(env) => ChannelEventRaw::Response(env)
+			ChannelEvent::Response(env) =>
+			    ChannelEventRaw::Response(env)
 		    }
 		))
 	    }
