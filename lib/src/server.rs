@@ -30,10 +30,11 @@ use nse::{
 #[derive(Clone,Copy,Debug,Deserialize,Hash,Eq,PartialEq,Serialize)]
 pub struct ConnectionId(u64);
 
-pub struct Connection {
+pub struct Connection<P> {
     fd:OwnedFd,
     buf:Vec<u8>,
-    shutdown:bool
+    shutdown:bool,
+    phantom:PhantomData<P>
 }
 
 #[derive(Debug,Deserialize,Serialize)]
@@ -81,8 +82,8 @@ pub struct Server<P:Protocol> {
     ep:Epoll,
     fd:OwnedFd,
     id:u64,
-    connections:HashMap<ConnectionId,Connection>,
-    control:Connection,
+    connections:HashMap<ConnectionId,Connection<P>>,
+    control:Connection<Control<P>>,
     phantom:PhantomData<P>
 }
 
@@ -113,12 +114,16 @@ impl From<Token> for u64 {
     }
 }
 
-impl Connection {
+impl<P> Connection<P>
+where
+    P:Protocol
+{
     pub fn new(fd:OwnedFd)->Self {
 	Self {
 	    fd,
 	    buf:vec![0;BUFFER_SIZE],
-	    shutdown:false
+	    shutdown:false,
+	    phantom:PhantomData
 	}
     }
 
@@ -131,10 +136,9 @@ impl Connection {
 	self.shutdown = true;
     }
 
-    pub fn handle<F,P>(&mut self,events:EpollFlags,mut f:F)->Result<()>
+    pub fn handle<F>(&mut self,events:EpollFlags,mut f:F)->Result<()>
     where
-	F:FnMut(P)->Result<()>,
-	P:for<'de> Deserialize<'de>
+	F:FnMut(P::Command)->Result<()>
     {
 	if events.contains(EpollFlags::EPOLLIN) {
 	    loop {
@@ -144,7 +148,7 @@ impl Connection {
 		    None => break,
 		    Some(0) => break,
 		    Some(m) => {
-			let p : P = serde_json::from_reader(&self.buf[0..m])?;
+			let p : P::Command = serde_json::from_reader(&self.buf[0..m])?;
 			f(p)?
 		    }
 		}
@@ -159,7 +163,7 @@ impl Connection {
 	Ok(())
     }
 
-    pub fn send<P:Serialize>(&mut self,msg:&P)->Result<()> {
+    pub fn send(&mut self,msg:&P::Response)->Result<()> {
 	self.buf.clear();
 	msg.serialize(&mut serde_json::Serializer::new(&mut self.buf))?;
 	nss::send(self.fd.as_raw_fd(),&self.buf[..],nss::MsgFlags::empty())?;
@@ -210,7 +214,9 @@ where P:Protocol
 	&self.ep.0
     }
 
-    fn add_connection(ep:&Epoll,fd:OwnedFd,token:Token)->Result<Connection> {
+    fn add_connection<Q>(ep:&Epoll,fd:OwnedFd,token:Token)->Result<Connection<Q>>
+    where Q:Protocol
+    {
 	let ev = EpollEvent::new(EpollFlags::EPOLLIN
 				 | EpollFlags::EPOLLERR
 				 | EpollFlags::EPOLLHUP,
@@ -227,7 +233,7 @@ where P:Protocol
 	self.id += 1;
 	let conn = Self::add_connection(&mut self.ep,fd,Token::Connection(id).into())?;
 	self.connections.insert(id,conn);
-	self.control.send::<ControlCommand<P>>(&ControlCommand::NewConnection(id))?;
+	self.control.send(&ControlCommand::NewConnection(id))?;
 	Ok(())
     }
 
@@ -292,8 +298,7 @@ where P:Protocol
 	self.connections.retain(|&id,c| {
 	    if c.shutdown() {
 		c.shut_it_down();
-		// let _ = self.control.send::<ControlCommand<P>>(&ControlCommand::Shutdown(id));
-		let _ = self.control.send::<ControlCommand<P>>(&ControlCommand::Shutdown(id));
+		let _ = self.control.send(&ControlCommand::Shutdown(id));
 		false
 	    } else {
 		true
@@ -333,7 +338,7 @@ where P:Protocol
     fn connection(&mut self,id:ConnectionId,events:EpollFlags)->Result<()> {
 	if let Some(conn) = self.connections.get_mut(&id) {
 	    conn.handle(events,|payload:P::Command|->Result<()> {
-		self.control.send::<ControlCommand<P>>(&ControlCommand::Incoming {
+		self.control.send(&ControlCommand::Incoming {
 		    from:id,
 		    payload
 		})
