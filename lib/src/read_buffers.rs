@@ -3,10 +3,7 @@ use super::*;
 use std::{
     rc::Rc,
     cell::RefCell,
-    collections::{
-	HashMap,
-	BTreeMap
-    }
+    collections::HashMap,
 };
 
 pub struct BufEntry {

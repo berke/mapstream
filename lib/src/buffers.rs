@@ -5,7 +5,6 @@ pub struct Buffers {
     base:String,
     buffer_serial:u64,
     index:usize,
-    serial:u64,
 }
 
 pub struct BufferHandle {
@@ -37,7 +36,6 @@ impl Buffers {
 	    buffer_serial,
 	    buffers,
 	    index:0,
-	    serial:0,
 	})
     }
 
@@ -58,24 +56,7 @@ impl Buffers {
     }
 
     pub fn put(&mut self,buffer:BufferHandle) {
-	let serial = self.serial;
-	self.serial += 1;
 	let BufferHandle { index,buf } = buffer;
-
-	let size = buf.size();
-	let path = buf.path().clone();
-
 	self.buffers[index] = Some(buf);
-
-	// let use_before = utils::timestamp() + self.frame_period;
-
-	// let cev : ChannelEvent<C::Meta,C::Response> = ChannelEvent::NewFrame(Frame {
-	//     serial,
-	//     meta,
-	//     use_before,
-	//     data:(path,size)
-	// });
-	// let _ = self.server.broadcast(&cev);
-	// XXX
     }
 }

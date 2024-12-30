@@ -30,6 +30,7 @@ pub struct MapBuf {
     #[allow(dead_code)]
     fd:OwnedFd,
     size:usize,
+    delete:bool,
     ptr:*mut c_void // T
 }
 
@@ -60,7 +61,7 @@ impl MapBuf {
 	let ptr = ptr.as_ptr();
 	// let ptr = unsafe { transmute::<*mut c_void,*mut T>(ptr) };
 	let path : PathBuf = path.as_ref().into();
-	Ok(Self { fd,size,ptr,path })
+	Ok(Self { fd,size,ptr,path,delete:true })
     }
 
     pub fn open<P:AsRef<Path>>(path:P)->Result<Self> {
@@ -81,7 +82,7 @@ impl MapBuf {
 	};
 	let ptr = ptr.as_ptr();
 	let path : PathBuf = path.as_ref().into();
-	Ok(Self { fd,size,ptr,path })
+	Ok(Self { fd,size,ptr,path,delete:false })
     }
 
     pub fn slice<T:Sized>(&self)->&[T] {
@@ -104,6 +105,8 @@ impl Drop for MapBuf {
 		let _ = mm::munmap(nn,self.size);
 	    }
 	};
-	let _ = std::fs::remove_file(&self.path);
+	if self.delete {
+	    let _ = std::fs::remove_file(&self.path);
+	}
     }
 }

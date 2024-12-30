@@ -49,7 +49,7 @@ where P:Protocol
 
     pub fn send(&mut self,msg:&P::Command)->Result<()> {
 	self.buf.clear();
-	msg.serialize(&mut rmp_serde::Serializer::new(&mut self.buf))?;
+	msg.serialize(&mut serde_json::Serializer::new(&mut self.buf))?;
 
 	let mut fl = nfc::OFlag::from_bits(
 	    nfc::fcntl(self.fd.as_raw_fd(),nfc::FcntlArg::F_GETFL)?)
@@ -74,7 +74,7 @@ where P:Protocol
 	    None => Ok(ReceptionOutcome::Nothing),
 	    Some(0) => Ok(ReceptionOutcome::Closed),
 	    Some(m) => {
-		let payload = rmp_serde::decode::from_read(&self.buf[0..m])?;
+		let payload = serde_json::from_reader(&self.buf[0..m])?;
 		Ok(ReceptionOutcome::Something(payload))
 	    }
 	}

@@ -38,7 +38,8 @@ use std::{
     os::fd::{
 	AsFd,
 	AsRawFd,
-	RawFd
+	RawFd,
+	OwnedFd
     }
 };
 
@@ -49,7 +50,13 @@ use mapstream_lib::{
 	Client,
 	ReceptionOutcome
     },
-    server::Server,
+    server::{
+	self,
+	Control,
+	ControlCommand,
+	ControlResponse,
+	Server,
+    }
 };
 
 const TIMEOUT_MS : u64 = 100;
@@ -63,6 +70,7 @@ pub enum MyCommand {
 
 #[derive(Debug,Deserialize,Serialize)]
 pub enum MyResponse {
+    Hi,
     GotNewFrame,
     Gain(f32)
 }
@@ -117,101 +125,42 @@ const FRAME_DELTA_T_MS : u64 = 500;
 
 fn main_server()->Result<()> {
     setup_logger();
-    
-    let epfd = nse::Epoll::new(EpollCreateFlags::empty())?;
-
-    // Add timer
-    let tfd = nst::TimerFd::new(ClockId::CLOCK_MONOTONIC,TimerFlags::empty())?;
-    tfd.set(
-	Expiration::Interval(
-	    Duration::from_millis(FRAME_DELTA_T_MS).into()),
-	TimerSetTimeFlags::empty())?;
-    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Timer as u64);
-    epfd.add(&tfd,ev)?;
 
     // Add server
-    let mut server : Server<MyProtocol> = Server::new("/tmp/mapstream.0")?;
-    let fd = server.poll_fd();
-    let ev = EpollEvent::new(EpollFlags::EPOLLIN,Token::Server as u64);
-    epfd.add(&fd,ev)?;
+    let (server,mut control) : (Server<MyProtocol>,Client<Control<MyProtocol>>)
+	= Server::new("/tmp/mapstream.0")?;
+    let server_handle = server::thread(server);
 
-    // Run
-
-    let sd = SigintDetector::new();
-
-    let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
-    let mut events = [EpollEvent::empty();32];
-    let mut server_events = Vec::new();
-    while !sd.interrupted() {
-	let n =
-	    match epfd.wait(&mut events,timeout) {
-		Ok(n) => Ok(n),
-		Err(nix::Error::EAGAIN) |
-		Err(nix::Error::EINTR) => Ok(0),
-		Err(e) => Err(e)
-	    }?;
-
-	if n > 0 {
-	    for event in events.iter().take(n) {
-		let token : Token = event.data().try_into()?;
-		match token {
-		    Token::Server => {
-			server_events.clear();
-			server.handle(&mut server_events)?;
-			for se in server_events.drain(..) {
-			    info!("{:?}",se);
+    loop {
+	match control.receive()? {
+	    ReceptionOutcome::Nothing => (),
+	    ReceptionOutcome::Closed => {
+		info!("Closed");
+		break
+	    },
+	    ReceptionOutcome::Something(msg) => {
+		info!("Got: {:#?}",msg);
+		match msg {
+		    ControlCommand::Incoming { from,payload } => {
+			match payload {
+			    MyCommand::Hello => {
+				control.send(&ControlResponse::SendTo {
+				    to:from,
+				    payload:MyResponse::Hi
+				})?;
+			    },
+			    _ => ()
 			}
-			// match bcast.service()? {
-			//     BroadcastOutcome::Continue => (),
-			//     BroadcastOutcome::Quit => {
-			// 	warn!("Quit requested");
-			// 	break 'outer;
-			//     },
-			//     BroadcastOutcome::Command(env) => {
-			// 	let cmd = env.payload();
-			// 	info!("Received command: {:?}",cmd);
-			// 	let resp =
-			// 	    match cmd {
-			// 		MyCommand::GetGain => {
-			// 		    Some(MyResponse::Gain(gain))
-			// 		},
-			// 		&MyCommand::SetGain(g) => {
-			// 		    gain = g;
-			// 		    None
-			// 		}
-			// 	    };
-			// 	if let Some(resp) = resp {
-			// 	    bcast.respond(env,resp)?;
-			// 	}
-			//     }
-			// }
 		    },
-		    Token::Timer => {
-			tfd.wait()?;
-			let msg = MyResponse::GotNewFrame;
-			server.broadcast(&msg)?;
-			// let m = width*height;
-			// let mut buf = bcast.buffer(m)?;
-
-			// let meta = MyMeta { serial,width,height };
-			// serial += 1;
-
-			// let mut p = buf.data_mut();
-			// for i in 0..height {
-			//     for j in 0..width {
-			// 	p[0] = ((i + j) & 255) as u8;
-			// 	p = &mut p[1..];
-			//     }
-			// }
-
-			// bcast.publish_buffer(buf,meta);
-		    }
+		    _ => ()
 		}
-		// self.wake_up_server |= srv_token == token;
-		// self.wake_up_pax |= pax_token == Some(token);
 	    }
 	}
+	std::thread::sleep(Duration::from_secs_f64(0.5));
+	control.send(&ControlResponse::Broadcast(MyResponse::GotNewFrame))?;
     }
+    
+    let _ = server_handle.join();
     info!("Bye.");
     
     Ok(())
@@ -226,17 +175,21 @@ fn main_client(mut args:Arguments)->Result<()> {
 
     let mut cl : Client<MyProtocol> = Client::new(&socket_path)?;
 
-    cl.send(&MyCommand::Hello)?;
-
-    loop {
+    for i in 0.. {
 	match cl.receive()? {
 	    ReceptionOutcome::Nothing => (),
-	    ReceptionOutcome::Closed => break,
+	    ReceptionOutcome::Closed => {
+		info!("Closed");
+		break;
+	    },
 	    ReceptionOutcome::Something(msg) => {
 		info!("Got message: {:#?}",msg);
 	    }
 	}
 	std::thread::sleep(std::time::Duration::from_secs_f64(0.1));
+	if i % 7 == 0 {
+	    cl.send(&MyCommand::Hello)?;
+	}
     }
     // let no_receive = args.contains("--no-receive");
 
