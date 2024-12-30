@@ -38,6 +38,7 @@ pub struct Connection {
 
 #[derive(Debug,Deserialize,Serialize)]
 pub enum ControlResponse<P:Protocol> {
+    Quit,
     Broadcast(P::Response),
     SendTo {
 	to:ConnectionId,
@@ -221,6 +222,7 @@ where P:Protocol
 	self.id += 1;
 	let conn = Self::add_connection(&mut self.ep,fd,Token::Connection(id).into())?;
 	self.connections.insert(id,conn);
+	self.control.send::<ControlCommand<P>>(&ControlCommand::NewConnection(id))?;
 	Ok(())
     }
 
@@ -245,7 +247,7 @@ where P:Protocol
 	Ok(())
     }
 
-    pub fn handle(&mut self)->Result<()> {
+    pub fn handle(&mut self)->Result<bool> {
 	let timeout : PollTimeout = Duration::from_millis(TIMEOUT_MS).try_into()?;
 	let mut events = [EpollEvent::empty();32];
 	let n =
@@ -256,6 +258,7 @@ where P:Protocol
 		Err(e) => Err(e)
 	    }?;
 
+	let mut quit = false;
 	if n > 0 {
 	    for event in events.iter().take(n) {
 		let token : Token = event.data().try_into()?;
@@ -271,7 +274,7 @@ where P:Protocol
 		    },
 		    Token::Control => {
 			match self.handle_control(event.events()) {
-			    Ok(()) => (),
+			    Ok(q) => quit |= q,
 			    Err(e) => {
 				error!("Error handling control: {}",e);
 			    }
@@ -281,19 +284,21 @@ where P:Protocol
 	    }
 	}
 
-	self.connections.retain(|_,c| {
+	self.connections.retain(|&id,c| {
 	    if c.shutdown() {
 		c.shut_it_down();
+		// let _ = self.control.send::<ControlCommand<P>>(&ControlCommand::Shutdown(id));
+		let _ = self.control.send::<ControlCommand<P>>(&ControlCommand::Shutdown(id));
 		false
 	    } else {
 		true
 	    }
 	});
 
-	Ok(())
+	Ok(quit)
     }
 
-    fn handle_control(&mut self,events:EpollFlags)->Result<()> {
+    fn handle_control(&mut self,events:EpollFlags)->Result<bool> {
 	let mut out = Vec::new();
 	self.control.handle(events,|msg:&[u8]|->Result<()> {
 	    let p : Result<ControlResponse<P>,_> = serde_json::from_reader(msg);
@@ -305,8 +310,10 @@ where P:Protocol
 	    }
 	    Ok(())
 	})?;
+	let mut quit = false;
 	for p in out.drain(..) {
 	    match p {
+		ControlResponse::Quit => quit = true,
 		ControlResponse::Broadcast(resp) => {
 		    self.broadcast(&resp)?;
 		},
@@ -315,7 +322,7 @@ where P:Protocol
 		}
 	    }
 	}
-	Ok(())
+	Ok(quit)
     }
 
     fn connection(&mut self,id:ConnectionId,events:EpollFlags)->Result<()> {
@@ -342,9 +349,9 @@ where P:Protocol
     }
 
     pub fn run_thread(&mut self)->Result<()> {
-	loop {
-	    self.handle()?;
+	while !self.handle()? {
 	}
+	Ok(())
     }
 }
 
