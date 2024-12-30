@@ -231,7 +231,7 @@ where P:Protocol
 	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
 	let id = ConnectionId(self.id);
 	self.id += 1;
-	let conn = Self::add_connection(&mut self.ep,fd,Token::Connection(id).into())?;
+	let conn = Self::add_connection(&self.ep,fd,Token::Connection(id))?;
 	self.connections.insert(id,conn);
 	self.control.send(&ControlCommand::NewConnection(id))?;
 	Ok(())

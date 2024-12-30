@@ -1,7 +1,5 @@
 pub mod buffers;
-pub mod channel;
 pub mod client;
-pub mod envelope;
 pub mod map_buf;
 pub mod protocol;
 pub mod read_buffers;
