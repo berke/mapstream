@@ -6,7 +6,6 @@ pub mod map_buf;
 pub mod protocol;
 pub mod read_buffers;
 pub mod server;
-pub mod sigint_detector;
 pub mod utils;
 
 pub(crate) use anyhow::{
