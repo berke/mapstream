@@ -131,8 +131,10 @@ impl Connection {
 	self.shutdown = true;
     }
 
-    pub fn handle<F>(&mut self,events:EpollFlags,mut f:F)->Result<()>
-    where F:FnMut(&[u8])->Result<()>
+    pub fn handle<F,P>(&mut self,events:EpollFlags,mut f:F)->Result<()>
+    where
+	F:FnMut(P)->Result<()>,
+	P:for<'de> Deserialize<'de>
     {
 	if events.contains(EpollFlags::EPOLLIN) {
 	    loop {
@@ -141,7 +143,10 @@ impl Connection {
 		match utils::again(m)? {
 		    None => break,
 		    Some(0) => break,
-		    Some(m) => f(&self.buf[0..m])?
+		    Some(m) => {
+			let p : P = serde_json::from_reader(&self.buf[0..m])?;
+			f(p)?
+		    }
 		}
 	    }
 	}
@@ -300,16 +305,16 @@ where P:Protocol
 
     fn handle_control(&mut self,events:EpollFlags)->Result<bool> {
 	let mut out = Vec::new();
-	self.control.handle(events,|msg:&[u8]|->Result<()> {
-	    let p : Result<ControlResponse<P>,_> = serde_json::from_reader(msg);
-	    match p {
-		Ok(p) => out.push(p),
-		Err(e) => {
-		    error!("Invalid message: {} {:?}",e,msg);
-		}
-	    }
+	let e = self.control.handle(events,|msg:ControlResponse<P>|->Result<()> {
+	    out.push(msg);
 	    Ok(())
-	})?;
+	});
+	match e {
+	    Ok(()) => (),
+	    Err(e) => {
+		error!("Control error: {}",e);
+	    }
+	}
 	let mut quit = false;
 	for p in out.drain(..) {
 	    match p {
@@ -327,20 +332,11 @@ where P:Protocol
 
     fn connection(&mut self,id:ConnectionId,events:EpollFlags)->Result<()> {
 	if let Some(conn) = self.connections.get_mut(&id) {
-	    conn.handle(events,|msg:&[u8]|->Result<()> {
-		let p : Result<P::Command,_> = serde_json::from_reader(msg);
-		match p {
-		    Ok(payload) => {
-			self.control.send::<ControlCommand<P>>(&ControlCommand::Incoming {
-			    from:id,
-			    payload
-			})?;
-		    },
-		    Err(e) => {
-			error!("Invalid message: {} {:?}",e,String::from_utf8_lossy(msg));
-		    }
-		}
-		Ok(())
+	    conn.handle(events,|payload:P::Command|->Result<()> {
+		self.control.send::<ControlCommand<P>>(&ControlCommand::Incoming {
+		    from:id,
+		    payload
+		})
 	    })?;
 	} else {
 	    warn!("Stale connection {} activated",id.0);
